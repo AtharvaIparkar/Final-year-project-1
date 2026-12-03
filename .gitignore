@@ -1,29 +1,3 @@
-
-
-# Antigravity
-.agent/
-.agents/
-
-# Gemini
-.gemini/
-
-# GSD - Get Shit Done
-.gsd/
-adapters/
-scripts/
-
-# Ponytail
-AGENTS.md
-
-# Local AI development instructions
-GSD-STYLE.md
-PROJECT_RULES.md
-model_capabilities.yaml
-
-# GSD generated metadata
-VERSION
-
-
 # ==========================================
 # ENVIRONMENT VARIABLES & SECRETS
 # ==========================================
@@ -35,8 +9,8 @@ VERSION
 
 *.pem
 *.key
-secrets/
-credentials/
+/secrets/
+/credentials/
 service-account*.json
 
 
@@ -67,7 +41,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 venv/
-env/
+/env/
 .python-version.local
 
 
@@ -86,7 +60,7 @@ env/
 # LOGS
 # ==========================================
 
-logs/
+/logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -100,17 +74,17 @@ pnpm-debug.log*
 playwright-report/
 test-results/
 .nyc_output/
-tmp/
-temp/
+/tmp/
+/temp/
 
 
 # ==========================================
 # UPLOADS & GENERATED DOCUMENTS
 # ==========================================
 
-uploads/
-storage/
-generated/
+/uploads/
+/storage/
+/generated/
 *.sqlite
 *.db
 
@@ -119,10 +93,10 @@ generated/
 # DOCKER LOCAL DATA
 # ==========================================
 
-docker-data/
-postgres-data/
-redis-data/
-minio-data/
+/docker-data/
+/postgres-data/
+/redis-data/
+/minio-data/
 
 
 # ==========================================
@@ -130,7 +104,31 @@ minio-data/
 # ==========================================
 
 .next/
-out/
-target/
+/out/
+/target/
 .cache/
 .parcel-cache/
+
+
+
+.agent/
+.agents/
+.antigravity/
+.claude/
+.cline/
+.clinerules
+.codex/
+.cursor/
+.cursorrules
+.gemini/
+.gsd/
+.opencode/
+.planning/
+.windsurf/
+.windsurfrules
+/adapters/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+GSD-STYLE.md
+PROJECT_RULES.md

@@ -1,0 +1,458 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum JudgmentVisibility {
+  PRIVATE
+  PUBLIC_CORPUS
+}
+
+enum JudgmentStatus {
+  UPLOADING
+  QUEUED
+  PROCESSING
+  EXTRACTING
+  OCR_PROCESSING
+  CHUNKING
+  EMBEDDING
+  COMPLETED
+  FAILED
+}
+
+enum IngestionStage {
+  QUEUED
+  EXTRACTING
+  OCR_PROCESSING
+  CHUNKING
+  EMBEDDING
+  INDEXING
+  COMPLETED
+  FAILED
+}
+
+enum OutboxEventType {
+  INGEST_JUDGMENT
+  DELETE_S3_OBJECT
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum CitationVerificationStatus {
+  VERIFIED
+  PARTIAL
+  UNVERIFIED
+  NO_CITATIONS
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  role         Role     @default(USER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  refreshSessions RefreshSession[]
+  auditLogs       AuditLog[]
+  judgments       Judgment[]
+  ingestionJobs   IngestionJob[]
+  judgmentChunks  JudgmentChunk[]
+  workspaces        Workspace[]
+  chatSessions      ChatSession[]
+  chatMessages      ChatMessage[]
+  judgmentSummaries JudgmentSummary[]
+  legalEntities     LegalEntity[]
+  timelineEvents    TimelineEvent[]
+  researchReports   ResearchReport[]
+
+  @@map("users")
+}
+
+model RefreshSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  userAgent    String?   @map("user_agent")
+  ipAddress    String?   @map("ip_address")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_sessions")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  ipAddress    String?  @map("ip_address")
+  requestId    String?  @map("request_id")
+  metadataJson Json?    @map("metadata_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorUserId])
+  @@map("audit_logs")
+}
+
+model EmbeddingIndexConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  provider           String   @default("gemini")
+  modelName          String   @map("model_name")
+  modelVersion       String   @map("model_version")
+  dimensions         Int
+  configMetadataJson Json?    @map("config_metadata_json")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("embedding_index_configs")
+}
+
+model Judgment {
+  id                     String             @id @default(uuid()) @db.Uuid
+  userId                 String             @map("user_id") @db.Uuid
+  visibility             JudgmentVisibility @default(PRIVATE)
+  status                 JudgmentStatus     @default(UPLOADING)
+  originalFilename       String             @map("original_filename")
+  mimeType               String             @map("mime_type")
+  fileSizeBytes          Int                @map("file_size_bytes")
+  sha256Checksum         String             @map("sha256_checksum")
+  objectKey              String             @unique @map("object_key")
+  pageCount              Int?               @map("page_count")
+  extractionSummaryJson  Json?              @map("extraction_summary_json")
+  caseTitle              String?            @map("case_title")
+  courtName              String?            @map("court_name")
+  caseNumber             String?            @map("case_number")
+  judgmentDate           DateTime?          @map("judgment_date") @db.Date
+  neutralCitation        String?            @map("neutral_citation")
+  judgesJson             Json?              @map("judges_json")
+  partiesJson            Json?              @map("parties_json")
+  statutesJson           Json?              @map("statutes_json")
+  metadataConfidenceJson Json?              @map("metadata_confidence_json")
+  embeddingProvider      String?            @map("embedding_provider")
+  embeddingModel         String?            @map("embedding_model")
+  embeddingModelVersion  String?            @map("embedding_model_version")
+  embeddingDimensions    Int?               @map("embedding_dimensions")
+  errorCode              String?            @map("error_code")
+  errorMessage           String?            @map("error_message")
+  analysisExtractedAt    DateTime?          @map("analysis_extracted_at")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingestionJobs      IngestionJob[]
+  chunks             JudgmentChunk[]
+  workspaceJudgments WorkspaceJudgment[]
+  messageCitations   MessageCitation[]
+  summary            JudgmentSummary?
+  legalEntities      LegalEntity[]
+  timelineEvents     TimelineEvent[]
+
+  @@unique([userId, sha256Checksum])
+  @@index([userId, status])
+  @@index([userId, createdAt])
+  @@map("judgments")
+}
+
+model IngestionJob {
+  id              String         @id @default(uuid()) @db.Uuid
+  judgmentId      String         @map("judgment_id") @db.Uuid
+  userId          String         @map("user_id") @db.Uuid
+  bullmqJobId     String?        @map("bullmq_job_id")
+  stage           IngestionStage @default(QUEUED)
+  status          JudgmentStatus @default(QUEUED)
+  progressPercent Int            @default(0) @map("progress_percent")
+  attemptCount    Int            @default(0) @map("attempt_count")
+  requestId       String?        @map("request_id")
+  errorCode       String?        @map("error_code")
+  errorMessage    String?        @map("error_message")
+  startedAt       DateTime?      @map("started_at")
+  completedAt     DateTime?      @map("completed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  judgment Judgment @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([judgmentId, createdAt])
+  @@index([userId, status])
+  @@map("ingestion_jobs")
+}
+
+model OutboxEvent {
+  id           String          @id @default(uuid()) @db.Uuid
+  eventType    OutboxEventType @map("event_type")
+  status       OutboxStatus    @default(PENDING)
+  // Detached nullable UUID without FK cascade so DELETE_S3_OBJECT survives Judgment deletion
+  judgmentId   String?         @map("judgment_id") @db.Uuid
+  userId       String          @map("user_id") @db.Uuid
+  objectKey    String          @map("object_key")
+  payloadJson  Json            @map("payload_json")
+  attempts     Int             @default(0)
+  nextRetryAt  DateTime        @default(now()) @map("next_retry_at")
+  lastError    String?         @map("last_error")
+  dispatchedAt DateTime?       @map("dispatched_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  @@index([status, nextRetryAt])
+  @@index([judgmentId])
+  @@map("outbox_events")
+}
+
+model JudgmentChunk {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  judgmentId            String                     @map("judgment_id") @db.Uuid
+  userId                String                     @map("user_id") @db.Uuid
+  chunkIndex            Int                        @map("chunk_index")
+  content               String
+  sectionLabel          String?                    @map("section_label")
+  paragraphStart        Int?                       @map("paragraph_start")
+  paragraphEnd          Int?                       @map("paragraph_end")
+  pageStart             Int                        @map("page_start")
+  pageEnd               Int                        @map("page_end")
+  charStart             Int                        @map("char_start")
+  charEnd               Int                        @map("char_end")
+  metadataJson          Json?                      @map("metadata_json")
+  embeddingProvider     String?                    @map("embedding_provider")
+  embeddingModel        String?                    @map("embedding_model")
+  embeddingModelVersion String?                    @map("embedding_model_version")
+  embeddingDimensions   Int?                       @map("embedding_dimensions")
+  embedding             Unsupported("vector(768)")?
+  searchVector          Unsupported("tsvector")?   @map("search_vector")
+  createdAt             DateTime                   @default(now()) @map("created_at")
+
+  judgment         Judgment          @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messageCitations MessageCitation[]
+  legalEntities    LegalEntity[]
+  timelineEvents   TimelineEvent[]
+
+  @@unique([judgmentId, chunkIndex])
+  @@index([userId, judgmentId])
+  @@index([judgmentId, pageStart])
+  @@map("judgment_chunks")
+}
+
+model Workspace {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceJudgments WorkspaceJudgment[]
+  chatSessions       ChatSession[]
+  researchReports    ResearchReport[]
+
+  @@index([userId, updatedAt])
+  @@map("workspaces")
+}
+
+model WorkspaceJudgment {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  judgmentId  String   @map("judgment_id") @db.Uuid
+  addedAt     DateTime @default(now()) @map("added_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  judgment  Judgment  @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, judgmentId])
+  @@index([judgmentId])
+  @@map("workspace_judgments")
+}
+
+model ChatSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  workspaceId String?  @map("workspace_id") @db.Uuid
+  title       String
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([workspaceId])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id                    String                      @id @default(uuid()) @db.Uuid
+  sessionId             String                      @map("session_id") @db.Uuid
+  userId                String                      @map("user_id") @db.Uuid
+  role                  ChatMessageRole
+  content               String
+  provider              String?
+  model                 String?
+  verificationStatus    CitationVerificationStatus? @map("verification_status")
+  usageJson             Json?                       @map("usage_json")
+  retrievedChunkIdsJson Json?                       @map("retrieved_chunk_ids_json")
+  createdAt             DateTime                    @default(now()) @map("created_at")
+
+  session   ChatSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  citations MessageCitation[]
+
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
+  @@map("chat_messages")
+}
+
+model MessageCitation {
+  id                 String   @id @default(uuid()) @db.Uuid
+  messageId          String   @map("message_id") @db.Uuid
+  chunkId            String?  @map("chunk_id") @db.Uuid
+  judgmentId         String?  @map("judgment_id") @db.Uuid
+  citedChunkRef      String   @map("cited_chunk_ref")
+  quotedText         String   @map("quoted_text")
+  claim              String?
+  verified           Boolean  @default(false)
+  verificationReason String?  @map("verification_reason")
+  similarityScore    Float?   @map("similarity_score")
+  pageStart          Int?     @map("page_start")
+  pageEnd            Int?     @map("page_end")
+  paragraphStart     Int?     @map("paragraph_start")
+  paragraphEnd       Int?     @map("paragraph_end")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  message  ChatMessage    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chunk    JudgmentChunk? @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  judgment Judgment?      @relation(fields: [judgmentId], references: [id], onDelete: SetNull)
+
+  @@index([messageId])
+  @@index([chunkId])
+  @@index([judgmentId])
+  @@map("message_citations")
+}
+
+model JudgmentSummary {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  judgmentId         String                     @unique @map("judgment_id") @db.Uuid
+  userId             String                     @map("user_id") @db.Uuid
+  facts              String
+  issuesJson         Json                       @map("issues_json")
+  argumentsJson      Json                       @map("arguments_json")
+  holding            String
+  ratioDecidendi     String                     @map("ratio_decidendi")
+  citedPrecedentsJson Json                      @map("cited_precedents_json")
+  citationsJson      Json                       @map("citations_json")
+  verificationStatus CitationVerificationStatus @default(VERIFIED) @map("verification_status")
+  provider           String
+  model              String
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+
+  judgment Judgment @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@map("judgment_summaries")
+}
+
+model LegalEntity {
+  id             String   @id @default(uuid()) @db.Uuid
+  judgmentId     String   @map("judgment_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  chunkId        String?  @map("chunk_id") @db.Uuid
+  entityType     String   @map("entity_type")
+  name           String
+  normalizedName String?  @map("normalized_name")
+  contextSnippet String?  @map("context_snippet")
+  pageNumber     Int?     @map("page_number")
+  confidence     Float?
+  verified       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  judgment Judgment       @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunk    JudgmentChunk? @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+
+  @@index([judgmentId, entityType])
+  @@index([userId])
+  @@index([chunkId])
+  @@map("legal_entities")
+}
+
+model TimelineEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  judgmentId  String   @map("judgment_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  chunkId     String?  @map("chunk_id") @db.Uuid
+  eventDate   String   @map("event_date")
+  sortOrder   Int      @default(0) @map("sort_order")
+  title       String
+  description String
+  sourceQuote String?  @map("source_quote")
+  pageNumber  Int?     @map("page_number")
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  judgment Judgment       @relation(fields: [judgmentId], references: [id], onDelete: Cascade)
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunk    JudgmentChunk? @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+
+  @@index([judgmentId, sortOrder])
+  @@index([userId])
+  @@index([chunkId])
+  @@map("timeline_events")
+}
+
+model ResearchReport {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  workspaceId     String?  @map("workspace_id") @db.Uuid
+  title           String
+  format          String
+  contentMarkdown String   @map("content_markdown")
+  s3ObjectKey     String?  @map("s3_object_key")
+  byteSize        Int?     @map("byte_size")
+  checksumSha256  String?  @map("checksum_sha256")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([workspaceId])
+  @@map("research_reports")
+}

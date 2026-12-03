@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: lra-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-legal_research}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-legal_research}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - legal_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: lra-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - legal_net
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: lra-seaweedfs
+    restart: unless-stopped
+    command:
+      - mini
+      - -dir=/data
+      - -s3.port=8333
+      - -bucket=${S3_BUCKET:-legal-judgments}
+      - -master.telemetry=false
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-seaweed_dev_key}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-seaweed_dev_secret}
+      S3_BUCKET: ${S3_BUCKET:-legal-judgments}
+    ports:
+      - "${S3_PORT:-${MINIO_API_PORT:-9002}}:8333"
+      - "${S3_ADMIN_PORT:-${MINIO_CONSOLE_PORT:-9003}}:12535"
+    volumes:
+      - seaweedfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8333/readyz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - legal_net
+
+volumes:
+  postgres_data:
+  redis_data:
+  seaweedfs_data:
+
+networks:
+  legal_net:
+    driver: bridge
